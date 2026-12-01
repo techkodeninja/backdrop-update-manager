@@ -1,0 +1,41 @@
+<?php return array(
+    'root' => array(
+        'name' => 'techkodeninja/backdrop-updater',
+        'pretty_version' => '0.1.0',
+        'version' => '0.1.0.0',
+        'reference' => null,
+        'type' => 'classicpress-plugin',
+        'install_path' => __DIR__ . '/../../',
+        'aliases' => array(),
+        'dev' => false,
+    ),
+    'versions' => array(
+        'backdrop-dev/contracts' => array(
+            'pretty_version' => 'v1.0.0',
+            'version' => '1.0.0.0',
+            'reference' => '16c11a6041b09904b55ae99b445ab445d060f4e6',
+            'type' => 'library',
+            'install_path' => __DIR__ . '/../backdrop-dev/contracts',
+            'aliases' => array(),
+            'dev_requirement' => false,
+        ),
+        'backdrop-dev/framework' => array(
+            'pretty_version' => 'v2.0.0',
+            'version' => '2.0.0.0',
+            'reference' => 'd033498def2543bdb340580b522f2b32aee9e97c',
+            'type' => 'library',
+            'install_path' => __DIR__ . '/../backdrop-dev/framework',
+            'aliases' => array(),
+            'dev_requirement' => false,
+        ),
+        'techkodeninja/backdrop-updater' => array(
+            'pretty_version' => '0.1.0',
+            'version' => '0.1.0.0',
+            'reference' => null,
+            'type' => 'classicpress-plugin',
+            'install_path' => __DIR__ . '/../../',
+            'aliases' => array(),
+            'dev_requirement' => false,
+        ),
+    ),
+);

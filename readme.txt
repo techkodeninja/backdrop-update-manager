@@ -12,7 +12,7 @@ Updates custom themes and plugins that are not in the ClassicPress Directory or 
 
 == Description ==
 
-Backdrop Updater gives your custom themes and plugins an update channel of their own. If a theme or plugin is not in the ClassicPress Directory or any repository, it normally never gets update notices at all. This plugin checks a JSON file on your own server and offers updates for the themes and plugins listed there, using the same update screens you already know.
+Backdrop Updater gives your custom themes and plugins an update channel of their own. If a theme or plugin is not in the ClassicPress Directory or any repository, it normally never gets update notices at all. This plugin checks a JSON file on your own server and offers updates for the themes and plugins listed there, using the same update screens you already know. It runs on the Backdrop framework 2.0, bundled with the plugin and shared with the active theme when one is present.
 
 How it works:
 
@@ -83,4 +83,4 @@ A filtered URL takes the place of the saved setting.
 == Changelog ==
 
 = 0.1.0 =
-* Initial release.
+* Initial release. Runs on the Backdrop framework 2.0.
