@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Backdrop Updater
  * Plugin URI:        https://github.com/techkodeninja/backdrop-updater
- * Description:       Updates custom themes and plugins that are not in the ClassicPress Directory or any repository, from a JSON file on your own server.
+ * Description:       Update manager for custom themes and plugins that are not in the ClassicPress Directory or any repository. Themes and plugins carry a small client file that checks this plugin for updates.
  * Version:           0.1.0
  * Requires at least: 1.0
  * Requires PHP:      7.4
@@ -85,11 +85,9 @@ function backdrop_updater_bootstrap(): void {
 
 	$updater = function_exists( 'Backdrop\booted' ) && Backdrop\booted() ? Backdrop\app() : new Backdrop\Core\Application();
 
-	$updater->provider( BackdropUpdater\Updater\Provider::class );
-
-	if ( is_admin() ) {
-		$updater->provider( BackdropUpdater\Settings\Provider::class );
-	}
+	// The manager runs on every request: the endpoint answers client
+	// checks on the front end, and the admin screen lives in wp-admin.
+	$updater->provider( BackdropUpdater\Manager\Provider::class );
 
 	do_action( 'backdrop-updater/bootstrap', $updater );
 
