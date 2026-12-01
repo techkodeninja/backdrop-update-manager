@@ -62,6 +62,10 @@ The file lives at `{server}/updates.json` and lists the themes and plugins you w
 
 Only `version` and `package` are required for each entry. An update is offered only when the listed version is newer than the installed version. The `package` URL must point directly at a zip file containing the theme or plugin.
 
+= Do I have to write updates.json by hand? =
+
+No. The `server/generate-updates.php` script in this repository writes it for you: put your theme zips in a `themes/` folder and your plugin zips in a `plugins/` folder next to it, run `php generate-updates.php`, and it reads the version out of each zip and writes `updates.json`. Any extra fields you added by hand are kept. Run it whenever you add a new zip, or put it on a cron.
+
 = How do I force a fresh check? =
 
 On the settings page (Settings > Backdrop Updater), use the "Check for updates now" button. It clears the cached JSON data and the update transients, so the next check fetches fresh data from your server.
