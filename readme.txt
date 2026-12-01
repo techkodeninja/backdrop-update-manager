@@ -59,7 +59,7 @@ The `plugin_file` value is optional when the main plugin file is named after its
 
 = Where does the client look for updates? =
 
-The manager URL is set with the `BACKDROP_UPDATE_MANAGER_SERVER_URL` constant (define it before including the client file), with the `backdrop_update_manager_server_url` filter, or left at the default `https://uploads.luthemes.com`.
+The manager URL is set with the `BACKDROP_UPDATE_MANAGER_SERVER_URL` constant (define it before including the client file), with the `backdrop_update_manager_server_url` filter, or left at the default `https://updates.luthemes.com`.
 
 define( 'BACKDROP_UPDATE_MANAGER_SERVER_URL', 'https://updates.example.com' );
 require_once __DIR__ . '/inc/backdrop-update-manager-client.php';

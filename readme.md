@@ -34,7 +34,7 @@ define( 'BACKDROP_UPDATE_MANAGER_SERVER_URL', 'https://updates.example.com' );
 require_once __DIR__ . '/inc/backdrop-update-manager-client.php';
 ```
 
-The server URL is optional — it defaults to `https://uploads.luthemes.com`. The slug and version are detected from the theme automatically.
+The server URL is optional — it defaults to `https://updates.luthemes.com`. The slug and version are detected from the theme automatically.
 
 For a plugin, call `backdrop_update_manager_client_init( array( 'type' => 'plugin', 'slug' => 'my-plugin', 'version' => '1.0.0', 'plugin_file' => plugin_basename( __FILE__ ) ) );`.
 

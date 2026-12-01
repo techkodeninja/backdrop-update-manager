@@ -28,7 +28,7 @@
  * The manager URL is set with the BACKDROP_UPDATE_MANAGER_SERVER_URL constant
  * (define it before including this file), with the
  * `backdrop_update_manager_server_url` filter, or left at the default
- * https://uploads.luthemes.com. The manager answers at
+ * https://updates.luthemes.com. The manager answers at
  * `{manager}/?backdrop-update-manager-check=1&slug={slug}&type={type}`.
  *
  * @package   Backdrop Update Manager
@@ -75,7 +75,7 @@ if ( ! class_exists( 'Backdrop_Update_Manager_Client' ) ) {
 		/**
 		 * Default update manager URL, used when no URL is set.
 		 */
-		const DEFAULT_SERVER = 'https://uploads.luthemes.com';
+		const DEFAULT_SERVER = 'https://updates.luthemes.com';
 
 		/**
 		 * Registered hosts, keyed by "type:slug".
