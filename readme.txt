@@ -68,6 +68,10 @@ require_once __DIR__ . '/inc/backdrop-updater-client.php';
 
 A slug, a type (theme or plugin), a version, and a package URL pointing directly at a zip file containing the theme or plugin. The details URL, requires, tested, and requires PHP fields are optional. An update is offered only when the listed version is newer than the installed version.
 
+= How does the Update button next to Slug work? =
+
+Type the slug (or an owner/repo, like `luthemes/beyond-expectations`), pick the type, and press Update. It asks GitHub for the latest release and fills in any fields you left blank: the version, the package link to the release zip, the details link, and the requires, tested, and requires PHP values from the theme or plugin header. Anything you already typed is left alone. A plain slug looks up themes under `luthemes/` and plugins under `techkodeninja/`.
+
 = How do I check the endpoint in a browser? =
 
 On the Update Manager screen, use the "View endpoint" link next to an entry. It opens the endpoint URL, which should show the entry as JSON. If it shows an empty object, there is no entry for that slug.
@@ -92,3 +96,4 @@ It is meant for themes and plugins that are NOT in the directory or any reposito
 
 = 0.1.0 =
 * Initial release. Update manager with an admin screen and a client file for themes and plugins. Runs on the Backdrop framework 2.0.
+* The entry form has an Update button next to Slug that fills in the blanks from the latest GitHub release.

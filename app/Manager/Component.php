@@ -48,6 +48,7 @@ class Component implements Bootable {
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
 		add_action( 'admin_post_backdrop_updater_save_entry', array( $this, 'save_entry' ) );
 		add_action( 'admin_post_backdrop_updater_delete_entry', array( $this, 'delete_entry' ) );
+		add_action( 'wp_ajax_backdrop_updater_fetch_github', array( $this, 'fetch_github' ) );
 		add_action( 'template_redirect', array( $this, 'endpoint' ) );
 	}
 
@@ -125,6 +126,180 @@ class Component implements Bootable {
 		}
 
 		wp_send_json( $entry );
+	}
+
+	/**
+	 * AJAX handler: fetch release details from GitHub for the slug in
+	 * the entry form, so the Update button can fill in the blanks.
+	 *
+	 * POSTs action=backdrop_updater_fetch_github with a nonce, a type
+	 * (theme or plugin) and a slug. The slug may be a plain slug or
+	 * an explicit "owner/repo". Returns the release fields as JSON.
+	 *
+	 * @since  0.1.0
+	 * @access public
+	 * @return void
+	 */
+	public function fetch_github() {
+		check_ajax_referer( 'backdrop_updater_fetch_github' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'backdrop-updater' ) ) );
+		}
+
+		$type = isset( $_POST['type'] ) ? sanitize_key( wp_unslash( $_POST['type'] ) ) : 'theme'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$type = ( 'plugin' === $type ) ? 'plugin' : 'theme';
+
+		$slug = isset( $_POST['slug'] ) ? sanitize_text_field( wp_unslash( $_POST['slug'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$slug = trim( preg_replace( '/[^A-Za-z0-9._\-\/]/', '', $slug ), '/' );
+
+		if ( '' === $slug ) {
+			wp_send_json_error( array( 'message' => __( 'Enter a slug first.', 'backdrop-updater' ) ) );
+		}
+
+		$data = $this->fetch_github_release( $type, $slug );
+
+		if ( is_wp_error( $data ) ) {
+			wp_send_json_error( array( 'message' => $data->get_error_message() ) );
+		}
+
+		wp_send_json_success( $data );
+	}
+
+	/**
+	 * Look up the latest GitHub release for a theme or plugin slug.
+	 *
+	 * The slug may be a plain slug — themes are looked up under
+	 * `luthemes/`, plugins under `techkodeninja/` — or an explicit
+	 * "owner/repo". Returns the fields the entry form needs: version
+	 * (tag without a leading "v"), package (the first `.zip` release
+	 * asset, or the tag zipball when there is none), details URL,
+	 * and whatever the header file at that tag declares for requires,
+	 * tested, and requires PHP.
+	 *
+	 * @since  0.1.0
+	 * @access public
+	 * @param  string $type  'theme' or 'plugin'.
+	 * @param  string $slug  The slug, or "owner/repo".
+	 * @return array|WP_Error The release fields, or an error.
+	 */
+	public function fetch_github_release( $type, $slug ) {
+		if ( false !== strpos( $slug, '/' ) ) {
+			$parts = explode( '/', $slug, 2 );
+			$owner = $parts[0];
+			$repo  = $parts[1];
+		} elseif ( 'plugin' === $type ) {
+			$owner = 'techkodeninja';
+			$repo  = $slug;
+		} else {
+			$owner = 'luthemes';
+			$repo  = $slug;
+		}
+
+		if ( '' === $owner || '' === $repo ) {
+			return new \WP_Error( 'invalid_repo', __( 'That slug does not look like a theme or plugin, or an owner/repo.', 'backdrop-updater' ) );
+		}
+
+		$response = wp_remote_get(
+			'https://api.github.com/repos/' . $owner . '/' . $repo . '/releases/latest',
+			array(
+				'timeout' => 15,
+				'headers' => array(
+					'Accept'     => 'application/vnd.github+json',
+					'User-Agent' => 'Backdrop-Updater/0.1.0',
+				),
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return new \WP_Error( 'github_unreachable', __( 'GitHub could not be reached. Check the connection and try again.', 'backdrop-updater' ) );
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+
+		if ( 404 === $code ) {
+			return new \WP_Error(
+				'no_release',
+				sprintf(
+					/* translators: %s: owner/repo. */
+					__( 'No release found for %s. Check the slug, or the repo may not have any releases yet.', 'backdrop-updater' ),
+					$owner . '/' . $repo
+				)
+			);
+		}
+
+		if ( 200 !== $code ) {
+			return new \WP_Error(
+				'github_error',
+				sprintf(
+					/* translators: %s: HTTP status code. */
+					__( 'GitHub returned an error (HTTP %s). Try again.', 'backdrop-updater' ),
+					$code
+				)
+			);
+		}
+
+		$release = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( ! is_array( $release ) || empty( $release['tag_name'] ) ) {
+			return new \WP_Error( 'github_error', __( 'GitHub returned a release without a version. Try again.', 'backdrop-updater' ) );
+		}
+
+		$tag     = $release['tag_name'];
+		$version = ( 0 === strpos( $tag, 'v' ) ) ? substr( $tag, 1 ) : $tag;
+
+		$package = 'https://github.com/' . $owner . '/' . $repo . '/archive/refs/tags/' . rawurlencode( $tag ) . '.zip';
+
+		if ( ! empty( $release['assets'] ) && is_array( $release['assets'] ) ) {
+			foreach ( $release['assets'] as $asset ) {
+				if ( ! empty( $asset['name'] ) && '.zip' === strtolower( substr( $asset['name'], -4 ) ) && ! empty( $asset['browser_download_url'] ) ) {
+					$package = $asset['browser_download_url'];
+					break;
+				}
+			}
+		}
+
+		$data = array(
+			'version'      => $version,
+			'package'      => $package,
+			'url'          => isset( $release['html_url'] ) ? $release['html_url'] : '',
+			'requires'     => '',
+			'tested'       => '',
+			'requires_php' => '',
+		);
+
+		// The header file at the release tag declares the compatibility
+		// fields: style.css for a theme, {slug}.php for a plugin. A
+		// missing header is not an error — the release fields above
+		// are still returned.
+		$header_file = ( 'plugin' === $type ) ? $repo . '.php' : 'style.css';
+		$header      = wp_remote_get(
+			'https://raw.githubusercontent.com/' . $owner . '/' . $repo . '/' . rawurlencode( $tag ) . '/' . $header_file,
+			array(
+				'timeout' => 15,
+				'headers' => array(
+					'User-Agent' => 'Backdrop-Updater/0.1.0',
+				),
+			)
+		);
+
+		if ( ! is_wp_error( $header ) && 200 === (int) wp_remote_retrieve_response_code( $header ) ) {
+			$body = wp_remote_retrieve_body( $header );
+
+			if ( preg_match( '/^[ \t\/*#@]*Requires at least:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
+				$data['requires'] = trim( $matches[1] );
+			}
+
+			if ( preg_match( '/^[ \t\/*#@]*Tested up to:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
+				$data['tested'] = trim( $matches[1] );
+			}
+
+			if ( preg_match( '/^[ \t\/*#@]*Requires PHP:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
+				$data['requires_php'] = trim( $matches[1] );
+			}
+		}
+
+		return $data;
 	}
 
 	/**
@@ -295,7 +470,10 @@ class Component implements Bootable {
 					</tr>
 					<tr>
 						<th scope="row"><label for="backdrop-updater-slug"><?php esc_html_e( 'Slug', 'backdrop-updater' ); ?></label></th>
-						<td><input type="text" name="slug" id="backdrop-updater-slug" value="<?php echo esc_attr( $form['slug'] ); ?>" class="regular-text" required></td>
+						<td><input type="text" name="slug" id="backdrop-updater-slug" value="<?php echo esc_attr( $form['slug'] ); ?>" class="regular-text" required>
+						<button type="button" id="backdrop-updater-fetch-github" class="button"><?php esc_html_e( 'Update', 'backdrop-updater' ); ?></button>
+						<span id="backdrop-updater-fetch-error" style="color: #d63638; margin-left: 8px;"></span>
+						<p class="description"><?php esc_html_e( 'Fill in the slug, then use Update to pull the version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-updater' ); ?></p></td>
 					</tr>
 					<tr>
 						<th scope="row"><label for="backdrop-updater-version"><?php esc_html_e( 'Version', 'backdrop-updater' ); ?></label></th>
@@ -325,6 +503,74 @@ class Component implements Bootable {
 				</table>
 				<?php submit_button( $editing ? __( 'Update Entry', 'backdrop-updater' ) : __( 'Add Entry', 'backdrop-updater' ) ); ?>
 			</form>
+			<script>
+			(function() {
+				var button = document.getElementById( 'backdrop-updater-fetch-github' );
+
+				if ( ! button ) {
+					return;
+				}
+
+				var errorBox = document.getElementById( 'backdrop-updater-fetch-error' );
+				var fields = {
+					version: 'backdrop-updater-version',
+					package: 'backdrop-updater-package',
+					url: 'backdrop-updater-url',
+					requires: 'backdrop-updater-requires',
+					tested: 'backdrop-updater-tested',
+					requires_php: 'backdrop-updater-requires-php'
+				};
+
+				button.addEventListener( 'click', function() {
+					var slug = document.getElementById( 'backdrop-updater-slug' ).value.trim();
+					var type = document.getElementById( 'backdrop-updater-type' ).value;
+
+					errorBox.textContent = '';
+
+					if ( ! slug ) {
+						errorBox.textContent = <?php echo wp_json_encode( __( 'Enter a slug first.', 'backdrop-updater' ) ); ?>;
+						return;
+					}
+
+					button.disabled = true;
+					button.textContent = <?php echo wp_json_encode( __( 'Fetching…', 'backdrop-updater' ) ); ?>;
+
+					var body = new URLSearchParams();
+					body.append( 'action', 'backdrop_updater_fetch_github' );
+					body.append( '_ajax_nonce', <?php echo wp_json_encode( wp_create_nonce( 'backdrop_updater_fetch_github' ) ); ?> );
+					body.append( 'type', type );
+					body.append( 'slug', slug );
+
+					fetch( ajaxurl, {
+						method: 'POST',
+						credentials: 'same-origin',
+						body: body
+					} )
+					.then( function( response ) { return response.json(); } )
+					.then( function( result ) {
+						if ( ! result.success ) {
+							errorBox.textContent = ( result.data && result.data.message ) ? result.data.message : <?php echo wp_json_encode( __( 'Could not fetch the release. Try again.', 'backdrop-updater' ) ); ?>;
+							return;
+						}
+
+						Object.keys( fields ).forEach( function( key ) {
+							var input = document.getElementById( fields[ key ] );
+
+							if ( input && ! input.value.trim() && result.data[ key ] ) {
+								input.value = result.data[ key ];
+							}
+						} );
+					} )
+					.catch( function() {
+						errorBox.textContent = <?php echo wp_json_encode( __( 'Could not reach the server. Try again.', 'backdrop-updater' ) ); ?>;
+					} )
+					.finally( function() {
+						button.disabled = false;
+						button.textContent = <?php echo wp_json_encode( __( 'Update', 'backdrop-updater' ) ); ?>;
+					} );
+				} );
+			})();
+			</script>
 		</div>
 		<?php
 	}
