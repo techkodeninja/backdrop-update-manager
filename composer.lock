@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7f3a424cde848e3b7605aeb6abda3d50",
+    "content-hash": "f9aa4a54c04bf6b08f5ac567ba272d94",
     "packages": [
         {
             "name": "backdrop-dev/contracts",

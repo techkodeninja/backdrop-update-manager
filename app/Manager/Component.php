@@ -5,17 +5,17 @@
  * This plugin is the update server. Each theme or plugin you want to
  * update gets one entry here (slug, type, version, download link). A
  * theme or plugin carrying the client file
- * (`client/backdrop-updater-client.php`) asks this plugin's endpoint
+ * (`client/backdrop-update-manager-client.php`) asks this plugin's endpoint
  * for its entry and offers the update on its own site.
  *
- * @package   Backdrop Updater
+ * @package   Backdrop Update Manager
  * @author    Benjamin Lu <benlumia007@gmail.com>
  * @copyright 2026. Benjamin Lu
  * @license   https://www.gnu.org/licenses/gpl-2.0.html
- * @link      https://github.com/techkodeninja/backdrop-updater
+ * @link      https://github.com/techkodeninja/backdrop-update-manager
  */
 
-namespace BackdropUpdater\Manager;
+namespace BackdropUpdateManager\Manager;
 
 use Backdrop\Contracts\Bootable;
 
@@ -35,7 +35,12 @@ class Component implements Bootable {
 	/**
 	 * Option key for the update entries.
 	 */
-	const OPTION = 'backdrop_updater_entries';
+	const OPTION = 'backdrop_update_manager_entries';
+
+	/**
+	 * Option key for the GitHub personal access token.
+	 */
+	const TOKEN_OPTION = 'backdrop_update_manager_github_token';
 
 	/**
 	 * Boots the class by running the `add_action()` calls.
@@ -46,9 +51,10 @@ class Component implements Bootable {
 	 */
 	public function boot(): void {
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
-		add_action( 'admin_post_backdrop_updater_save_entry', array( $this, 'save_entry' ) );
-		add_action( 'admin_post_backdrop_updater_delete_entry', array( $this, 'delete_entry' ) );
-		add_action( 'wp_ajax_backdrop_updater_fetch_github', array( $this, 'fetch_github' ) );
+		add_action( 'admin_post_backdrop_update_manager_save_entry', array( $this, 'save_entry' ) );
+		add_action( 'admin_post_backdrop_update_manager_delete_entry', array( $this, 'delete_entry' ) );
+		add_action( 'admin_post_backdrop_update_manager_save_token', array( $this, 'save_token' ) );
+		add_action( 'wp_ajax_backdrop_update_manager_fetch_github', array( $this, 'fetch_github' ) );
 		add_action( 'template_redirect', array( $this, 'endpoint' ) );
 	}
 
@@ -61,10 +67,10 @@ class Component implements Bootable {
 	 */
 	public function admin_menu() {
 		add_menu_page(
-			__( 'Update Manager', 'backdrop-updater' ),
-			__( 'Update Manager', 'backdrop-updater' ),
+			__( 'Update Manager', 'backdrop-update-manager' ),
+			__( 'Update Manager', 'backdrop-update-manager' ),
 			'manage_options',
-			'backdrop-updater',
+			'backdrop-update-manager',
 			array( $this, 'manager_page' ),
 			'dashicons-update',
 			58
@@ -103,7 +109,7 @@ class Component implements Bootable {
 	/**
 	 * The public endpoint the client file calls.
 	 *
-	 * GET {site}/?backdrop-updater-check=1&slug={slug}&type={type}
+	 * GET {site}/?backdrop-update-manager-check=1&slug={slug}&type={type}
 	 * returns the entry as JSON, or a 404 with an empty object when
 	 * there is no entry for that slug.
 	 *
@@ -112,7 +118,7 @@ class Component implements Bootable {
 	 * @return void
 	 */
 	public function endpoint() {
-		if ( ! isset( $_GET['backdrop-updater-check'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! isset( $_GET['backdrop-update-manager-check'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			return;
 		}
 
@@ -125,6 +131,10 @@ class Component implements Bootable {
 			wp_send_json( array(), 404 );
 		}
 
+		// Older entries may still carry a "tested" value; it is no
+		// longer served.
+		unset( $entry['tested'] );
+
 		wp_send_json( $entry );
 	}
 
@@ -132,19 +142,21 @@ class Component implements Bootable {
 	 * AJAX handler: fetch release details from GitHub for the slug in
 	 * the entry form, so the Update button can fill in the blanks.
 	 *
-	 * POSTs action=backdrop_updater_fetch_github with a nonce, a type
+	 * POSTs action=backdrop_update_manager_fetch_github with a nonce, a type
 	 * (theme or plugin) and a slug. The slug may be a plain slug or
-	 * an explicit "owner/repo". Returns the release fields as JSON.
+	 * an explicit "owner/repo". Returns the release fields as JSON,
+	 * plus a warning when the theme or plugin is already listed in
+	 * the ClassicPress Directory.
 	 *
 	 * @since  0.1.0
 	 * @access public
 	 * @return void
 	 */
 	public function fetch_github() {
-		check_ajax_referer( 'backdrop_updater_fetch_github' );
+		check_ajax_referer( 'backdrop_update_manager_fetch_github' );
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'backdrop-updater' ) ) );
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'backdrop-update-manager' ) ) );
 		}
 
 		$type = isset( $_POST['type'] ) ? sanitize_key( wp_unslash( $_POST['type'] ) ) : 'theme'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -154,16 +166,17 @@ class Component implements Bootable {
 		$slug = trim( preg_replace( '/[^A-Za-z0-9._\-\/]/', '', $slug ), '/' );
 
 		if ( '' === $slug ) {
-			wp_send_json_error( array( 'message' => __( 'Enter a slug first.', 'backdrop-updater' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Enter a slug first.', 'backdrop-update-manager' ) ) );
 		}
 
-		$data = $this->fetch_github_release( $type, $slug );
+		$directory = $this->check_directory( $type, $slug );
+		$data      = $this->fetch_github_release( $type, $slug );
 
 		if ( is_wp_error( $data ) ) {
-			wp_send_json_error( array( 'message' => $data->get_error_message() ) );
+			wp_send_json_error( array_merge( array( 'message' => $data->get_error_message() ), $directory ) );
 		}
 
-		wp_send_json_success( $data );
+		wp_send_json_success( array_merge( $data, $directory ) );
 	}
 
 	/**
@@ -174,8 +187,8 @@ class Component implements Bootable {
 	 * "owner/repo". Returns the fields the entry form needs: version
 	 * (tag without a leading "v"), package (the first `.zip` release
 	 * asset, or the tag zipball when there is none), details URL,
-	 * and whatever the header file at that tag declares for requires,
-	 * tested, and requires PHP.
+	 * and whatever the header file at that tag declares for name,
+	 * requires, and requires PHP.
 	 *
 	 * @since  0.1.0
 	 * @access public
@@ -197,22 +210,32 @@ class Component implements Bootable {
 		}
 
 		if ( '' === $owner || '' === $repo ) {
-			return new \WP_Error( 'invalid_repo', __( 'That slug does not look like a theme or plugin, or an owner/repo.', 'backdrop-updater' ) );
+			return new \WP_Error( 'invalid_repo', __( 'That slug does not look like a theme or plugin, or an owner/repo.', 'backdrop-update-manager' ) );
+		}
+
+		$headers = array(
+			'Accept'     => 'application/vnd.github+json',
+			'User-Agent' => 'Backdrop-Updater/0.1.0',
+		);
+
+		// A saved token raises GitHub's limit from 60 lookups an hour
+		// to 5,000. It is only ever sent to api.github.com.
+		$token = (string) get_option( self::TOKEN_OPTION, '' );
+
+		if ( '' !== $token ) {
+			$headers['Authorization'] = 'Bearer ' . $token;
 		}
 
 		$response = wp_remote_get(
 			'https://api.github.com/repos/' . $owner . '/' . $repo . '/releases/latest',
 			array(
 				'timeout' => 15,
-				'headers' => array(
-					'Accept'     => 'application/vnd.github+json',
-					'User-Agent' => 'Backdrop-Updater/0.1.0',
-				),
+				'headers' => $headers,
 			)
 		);
 
 		if ( is_wp_error( $response ) ) {
-			return new \WP_Error( 'github_unreachable', __( 'GitHub could not be reached. Check the connection and try again.', 'backdrop-updater' ) );
+			return new \WP_Error( 'github_unreachable', __( 'GitHub could not be reached. Check the connection and try again.', 'backdrop-update-manager' ) );
 		}
 
 		$code = (int) wp_remote_retrieve_response_code( $response );
@@ -222,10 +245,32 @@ class Component implements Bootable {
 				'no_release',
 				sprintf(
 					/* translators: %s: owner/repo. */
-					__( 'No release found for %s. Check the slug, or the repo may not have any releases yet.', 'backdrop-updater' ),
+					__( 'No release found for %s. Check the slug, or the repo may not have any releases yet.', 'backdrop-update-manager' ),
 					$owner . '/' . $repo
 				)
 			);
+		}
+
+		if ( 403 === $code ) {
+			$reset = wp_remote_retrieve_header( $response, 'x-ratelimit-reset' );
+
+			if ( '' !== $reset ) {
+				// date_i18n() does not shift this timestamp into the
+				// site timezone on ClassicPress, so convert it here.
+				$reset_time = new \DateTimeImmutable( '@' . (int) $reset );
+				$reset_time = $reset_time->setTimezone( wp_timezone() );
+
+				return new \WP_Error(
+					'github_rate_limit',
+					sprintf(
+						/* translators: %s: time the GitHub rate limit resets. */
+						__( 'GitHub rate limit reached. Add a token below, or try again after %s.', 'backdrop-update-manager' ),
+						$reset_time->format( get_option( 'time_format', 'g:i a' ) )
+					)
+				);
+			}
+
+			return new \WP_Error( 'github_rate_limit', __( 'GitHub rate limit reached. Add a token below, or try again later.', 'backdrop-update-manager' ) );
 		}
 
 		if ( 200 !== $code ) {
@@ -233,7 +278,7 @@ class Component implements Bootable {
 				'github_error',
 				sprintf(
 					/* translators: %s: HTTP status code. */
-					__( 'GitHub returned an error (HTTP %s). Try again.', 'backdrop-updater' ),
+					__( 'GitHub returned an error (HTTP %s). Try again.', 'backdrop-update-manager' ),
 					$code
 				)
 			);
@@ -242,7 +287,7 @@ class Component implements Bootable {
 		$release = json_decode( wp_remote_retrieve_body( $response ), true );
 
 		if ( ! is_array( $release ) || empty( $release['tag_name'] ) ) {
-			return new \WP_Error( 'github_error', __( 'GitHub returned a release without a version. Try again.', 'backdrop-updater' ) );
+			return new \WP_Error( 'github_error', __( 'GitHub returned a release without a version. Try again.', 'backdrop-update-manager' ) );
 		}
 
 		$tag     = $release['tag_name'];
@@ -260,18 +305,20 @@ class Component implements Bootable {
 		}
 
 		$data = array(
+			'name'         => '',
 			'version'      => $version,
 			'package'      => $package,
 			'url'          => isset( $release['html_url'] ) ? $release['html_url'] : '',
 			'requires'     => '',
-			'tested'       => '',
 			'requires_php' => '',
 		);
 
-		// The header file at the release tag declares the compatibility
-		// fields: style.css for a theme, {slug}.php for a plugin. A
-		// missing header is not an error — the release fields above
-		// are still returned.
+		// The header file at the release tag declares the name and
+		// compatibility fields: style.css for a theme, {slug}.php for
+		// a plugin. A theme always has style.css at its root; a
+		// plugin always has its main .php file there. When the file
+		// the selected type needs is missing, the repo is either the
+		// other kind or neither — say so instead of saving a bad entry.
 		$header_file = ( 'plugin' === $type ) ? $repo . '.php' : 'style.css';
 		$header      = wp_remote_get(
 			'https://raw.githubusercontent.com/' . $owner . '/' . $repo . '/' . rawurlencode( $tag ) . '/' . $header_file,
@@ -283,23 +330,121 @@ class Component implements Bootable {
 			)
 		);
 
-		if ( ! is_wp_error( $header ) && 200 === (int) wp_remote_retrieve_response_code( $header ) ) {
-			$body = wp_remote_retrieve_body( $header );
+		if ( is_wp_error( $header ) || 200 !== (int) wp_remote_retrieve_response_code( $header ) ) {
+			$other_file = ( 'plugin' === $type ) ? 'style.css' : $repo . '.php';
+			$other      = wp_remote_get(
+				'https://raw.githubusercontent.com/' . $owner . '/' . $repo . '/' . rawurlencode( $tag ) . '/' . $other_file,
+				array(
+					'timeout' => 15,
+					'headers' => array(
+						'User-Agent' => 'Backdrop-Updater/0.1.0',
+					),
+				)
+			);
 
-			if ( preg_match( '/^[ \t\/*#@]*Requires at least:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
-				$data['requires'] = trim( $matches[1] );
+			if ( ! is_wp_error( $other ) && 200 === (int) wp_remote_retrieve_response_code( $other ) ) {
+				return new \WP_Error(
+					'wrong_type',
+					sprintf(
+						/* translators: 1: the kind the repo looks like, 2: the kind picked, 3: the kind to pick. */
+						__( 'This looks like a %1$s, not a %2$s. Change the Type to %3$s and try again.', 'backdrop-update-manager' ),
+						( 'plugin' === $type ) ? __( 'theme', 'backdrop-update-manager' ) : __( 'plugin', 'backdrop-update-manager' ),
+						( 'plugin' === $type ) ? __( 'plugin', 'backdrop-update-manager' ) : __( 'theme', 'backdrop-update-manager' ),
+						( 'plugin' === $type ) ? __( 'Theme', 'backdrop-update-manager' ) : __( 'Plugin', 'backdrop-update-manager' )
+					)
+				);
 			}
 
-			if ( preg_match( '/^[ \t\/*#@]*Tested up to:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
-				$data['tested'] = trim( $matches[1] );
-			}
+			return new \WP_Error(
+				'not_theme_or_plugin',
+				sprintf(
+					/* translators: 1: first file looked for, 2: second file looked for, 3: owner/repo, 4: tag. */
+					__( 'No %1$s or %2$s found in %3$s at %4$s. This repo does not look like a theme or a plugin.', 'backdrop-update-manager' ),
+					$header_file,
+					$other_file,
+					$owner . '/' . $repo,
+					$tag
+				)
+			);
+		}
 
-			if ( preg_match( '/^[ \t\/*#@]*Requires PHP:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
-				$data['requires_php'] = trim( $matches[1] );
-			}
+		$body = wp_remote_retrieve_body( $header );
+
+		// The display name: "Theme Name:" in style.css, "Plugin
+		// Name:" in the plugin's main file.
+		$name_header = ( 'plugin' === $type ) ? 'Plugin Name' : 'Theme Name';
+
+		if ( preg_match( '/^[ \t\/*#@]*' . $name_header . ':[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
+			$data['name'] = trim( $matches[1] );
+		}
+
+		// "Requires CP:" is the ClassicPress version; fall back to
+		// "Requires at least:" (the WordPress version) only when a
+		// theme or plugin does not declare one.
+		if ( preg_match( '/^[ \t\/*#@]*Requires CP:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
+			$data['requires'] = trim( $matches[1] );
+		} elseif ( preg_match( '/^[ \t\/*#@]*Requires at least:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
+			$data['requires'] = trim( $matches[1] );
+		}
+
+		if ( preg_match( '/^[ \t\/*#@]*Requires PHP:[ \t]*([^\r\n]+)/mi', $body, $matches ) ) {
+			$data['requires_php'] = trim( $matches[1] );
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Check whether a theme or plugin is already in the ClassicPress
+	 * Directory. The directory lists themes and plugins as posts, so
+	 * a lookup by slug returns the entry when one exists.
+	 *
+	 * @since  0.1.0
+	 * @access public
+	 * @param  string $type  'theme' or 'plugin'.
+	 * @param  string $slug  The slug, or "owner/repo".
+	 * @return array  `in_directory` plus the directory name, version
+	 *                and message when the item was found.
+	 */
+	public function check_directory( $type, $slug ) {
+		// An "owner/repo" slug is checked by its repo name.
+		if ( false !== strpos( $slug, '/' ) ) {
+			$slug = substr( $slug, strrpos( $slug, '/' ) + 1 );
+		}
+
+		$post_type = ( 'plugin' === $type ) ? 'plugins' : 'themes';
+		$url       = 'https://directory.classicpress.net/wp-json/wp/v2/' . $post_type . '?slug=' . rawurlencode( $slug );
+
+		$response = wp_remote_get( $url, array( 'timeout' => 10 ) );
+
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return array( 'in_directory' => false );
+		}
+
+		$items = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( ! is_array( $items ) || empty( $items ) ) {
+			return array( 'in_directory' => false );
+		}
+
+		$item    = $items[0];
+		$kind    = ( 'plugin' === $type ) ? __( 'plugin', 'backdrop-update-manager' ) : __( 'theme', 'backdrop-update-manager' );
+		$version = isset( $item['meta']['current_version'] ) ? $item['meta']['current_version'] : '';
+
+		$message = sprintf(
+			/* translators: 1: theme or plugin, 2: version in parentheses, e.g. " (version 0.2.8)". */
+			__( 'Warning: this %1$s is already in the ClassicPress Directory%2$s. It gets updates from the directory, so you may not need an entry here.', 'backdrop-update-manager' ),
+			$kind,
+			( '' !== $version ) ? sprintf( __( ' (version %s)', 'backdrop-update-manager' ), $version ) : ''
+		);
+
+		return array(
+			'in_directory'      => true,
+			'directory_name'    => isset( $item['title']['rendered'] ) ? wp_strip_all_tags( $item['title']['rendered'] ) : '',
+			'directory_version' => $version,
+			'directory_url'     => 'https://directory.classicpress.net/' . $post_type . '/' . rawurlencode( $slug ),
+			'directory_message' => $message,
+		);
 	}
 
 	/**
@@ -311,10 +456,10 @@ class Component implements Bootable {
 	 */
 	public function save_entry() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'backdrop-updater' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'backdrop-update-manager' ) );
 		}
 
-		check_admin_referer( 'backdrop_updater_save_entry' );
+		check_admin_referer( 'backdrop_update_manager_save_entry' );
 
 		$type = isset( $_POST['type'] ) ? sanitize_key( wp_unslash( $_POST['type'] ) ) : 'theme';
 		$type = ( 'plugin' === $type ) ? 'plugin' : 'theme';
@@ -322,18 +467,18 @@ class Component implements Bootable {
 		$slug = isset( $_POST['slug'] ) ? sanitize_key( wp_unslash( $_POST['slug'] ) ) : '';
 
 		if ( '' === $slug ) {
-			wp_safe_redirect( add_query_arg( 'error', 'slug', admin_url( 'admin.php?page=backdrop-updater' ) ) );
+			wp_safe_redirect( add_query_arg( 'error', 'slug', admin_url( 'admin.php?page=backdrop-update-manager' ) ) );
 			exit;
 		}
 
 		$entry = array(
 			'type'         => $type,
 			'slug'         => $slug,
+			'name'         => isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '',
 			'version'      => isset( $_POST['version'] ) ? sanitize_text_field( wp_unslash( $_POST['version'] ) ) : '',
 			'package'      => isset( $_POST['package'] ) ? esc_url_raw( trim( wp_unslash( $_POST['package'] ) ) ) : '',
 			'url'          => isset( $_POST['url'] ) ? esc_url_raw( trim( wp_unslash( $_POST['url'] ) ) ) : '',
 			'requires'     => isset( $_POST['requires'] ) ? sanitize_text_field( wp_unslash( $_POST['requires'] ) ) : '',
-			'tested'       => isset( $_POST['tested'] ) ? sanitize_text_field( wp_unslash( $_POST['tested'] ) ) : '',
 			'requires_php' => isset( $_POST['requires_php'] ) ? sanitize_text_field( wp_unslash( $_POST['requires_php'] ) ) : '',
 		);
 
@@ -341,7 +486,7 @@ class Component implements Bootable {
 		$entries[ $type . ':' . $slug ] = $entry;
 		update_option( self::OPTION, $entries );
 
-		wp_safe_redirect( add_query_arg( 'saved', '1', admin_url( 'admin.php?page=backdrop-updater' ) ) );
+		wp_safe_redirect( add_query_arg( 'saved', '1', admin_url( 'admin.php?page=backdrop-update-manager' ) ) );
 		exit;
 	}
 
@@ -354,10 +499,10 @@ class Component implements Bootable {
 	 */
 	public function delete_entry() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'backdrop-updater' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'backdrop-update-manager' ) );
 		}
 
-		check_admin_referer( 'backdrop_updater_delete_entry' );
+		check_admin_referer( 'backdrop_update_manager_delete_entry' );
 
 		$type = isset( $_GET['type'] ) ? sanitize_key( wp_unslash( $_GET['type'] ) ) : 'theme'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$slug = isset( $_GET['slug'] ) ? sanitize_key( wp_unslash( $_GET['slug'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -368,7 +513,39 @@ class Component implements Bootable {
 			update_option( self::OPTION, $entries );
 		}
 
-		wp_safe_redirect( add_query_arg( 'deleted', '1', admin_url( 'admin.php?page=backdrop-updater' ) ) );
+		wp_safe_redirect( add_query_arg( 'deleted', '1', admin_url( 'admin.php?page=backdrop-update-manager' ) ) );
+		exit;
+	}
+
+	/**
+	 * Save the GitHub token from the manager page.
+	 *
+	 * The token is never shown back on the page. Saving an empty
+	 * field removes the saved token.
+	 *
+	 * @since  0.1.0
+	 * @access public
+	 * @return void
+	 */
+	public function save_token() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'backdrop-update-manager' ) );
+		}
+
+		check_admin_referer( 'backdrop_update_manager_save_token' );
+
+		$token = isset( $_POST['github_token'] ) ? sanitize_text_field( wp_unslash( $_POST['github_token'] ) ) : '';
+		$token = trim( $token );
+
+		if ( '' === $token ) {
+			delete_option( self::TOKEN_OPTION );
+			$arg = 'cleared';
+		} else {
+			update_option( self::TOKEN_OPTION, $token );
+			$arg = 'saved';
+		}
+
+		wp_safe_redirect( add_query_arg( 'token', $arg, admin_url( 'admin.php?page=backdrop-update-manager' ) ) );
 		exit;
 	}
 
@@ -384,69 +561,80 @@ class Component implements Bootable {
 			return;
 		}
 
-		$entries = self::get_entries();
+		$entries   = self::get_entries();
+		$has_token = '' !== (string) get_option( self::TOKEN_OPTION, '' );
 
 		$editing = null;
 
 		if ( isset( $_GET['edit'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$parts = explode( ':', sanitize_key( wp_unslash( $_GET['edit'] ) ), 2 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			// Split first: sanitize_key() strips colons, so sanitizing
+			// the whole "type:slug" value would join the two parts.
+			$parts = explode( ':', wp_unslash( $_GET['edit'] ), 2 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 			if ( 2 === count( $parts ) ) {
-				$editing = self::get_entry( $parts[0], $parts[1] );
+				$editing = self::get_entry( sanitize_key( $parts[0] ), sanitize_key( $parts[1] ) );
 			}
 		}
 
 		$form = $editing ? $editing : array(
 			'type'         => 'theme',
 			'slug'         => '',
+			'name'         => '',
 			'version'      => '',
 			'package'      => '',
 			'url'          => '',
 			'requires'     => '',
-			'tested'       => '',
 			'requires_php' => '',
 		);
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
-			<p><?php esc_html_e( 'Each entry is one theme or plugin your sites can update. The client file inside a theme or plugin asks this site for its entry and offers the update when the version here is newer.', 'backdrop-updater' ); ?></p>
+			<p><?php esc_html_e( 'Each entry is one theme or plugin your sites can update. The client file inside a theme or plugin asks this site for its entry and offers the update when the version here is newer.', 'backdrop-update-manager' ); ?></p>
 			<?php if ( isset( $_GET['saved'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
-				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Entry saved.', 'backdrop-updater' ); ?></p></div>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Entry saved.', 'backdrop-update-manager' ); ?></p></div>
 			<?php endif; ?>
 			<?php if ( isset( $_GET['deleted'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
-				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Entry deleted.', 'backdrop-updater' ); ?></p></div>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Entry deleted.', 'backdrop-update-manager' ); ?></p></div>
 			<?php endif; ?>
 			<?php if ( isset( $_GET['error'] ) && 'slug' === $_GET['error'] ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
-				<div class="notice notice-error is-dismissible"><p><?php esc_html_e( 'A slug is required.', 'backdrop-updater' ); ?></p></div>
+				<div class="notice notice-error is-dismissible"><p><?php esc_html_e( 'A slug is required.', 'backdrop-update-manager' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( isset( $_GET['token'] ) && 'saved' === $_GET['token'] ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Token saved.', 'backdrop-update-manager' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( isset( $_GET['token'] ) && 'cleared' === $_GET['token'] ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Token removed.', 'backdrop-update-manager' ); ?></p></div>
 			<?php endif; ?>
 
-			<h2><?php esc_html_e( 'Entries', 'backdrop-updater' ); ?></h2>
+			<h2><?php esc_html_e( 'Entries', 'backdrop-update-manager' ); ?></h2>
 			<?php if ( empty( $entries ) ) : ?>
-				<p><?php esc_html_e( 'No entries yet. Add one below.', 'backdrop-updater' ); ?></p>
+				<p><?php esc_html_e( 'No entries yet. Add one below.', 'backdrop-update-manager' ); ?></p>
 			<?php else : ?>
 				<table class="widefat striped">
 					<thead>
 						<tr>
-							<th><?php esc_html_e( 'Type', 'backdrop-updater' ); ?></th>
-							<th><?php esc_html_e( 'Slug', 'backdrop-updater' ); ?></th>
-							<th><?php esc_html_e( 'Version', 'backdrop-updater' ); ?></th>
-							<th><?php esc_html_e( 'Package', 'backdrop-updater' ); ?></th>
-							<th><?php esc_html_e( 'Actions', 'backdrop-updater' ); ?></th>
+							<th><?php esc_html_e( 'Type', 'backdrop-update-manager' ); ?></th>
+							<th><?php esc_html_e( 'Name', 'backdrop-update-manager' ); ?></th>
+							<th><?php esc_html_e( 'Slug', 'backdrop-update-manager' ); ?></th>
+							<th><?php esc_html_e( 'Version', 'backdrop-update-manager' ); ?></th>
+							<th><?php esc_html_e( 'Package', 'backdrop-update-manager' ); ?></th>
+							<th><?php esc_html_e( 'Actions', 'backdrop-update-manager' ); ?></th>
 						</tr>
 					</thead>
 					<tbody>
 						<?php foreach ( $entries as $entry ) : ?>
 							<tr>
 								<td><?php echo esc_html( $entry['type'] ); ?></td>
+								<td><?php echo esc_html( ! empty( $entry['name'] ) ? $entry['name'] : $entry['slug'] ); ?></td>
 								<td><?php echo esc_html( $entry['slug'] ); ?></td>
 								<td><?php echo esc_html( $entry['version'] ); ?></td>
 								<td><?php echo esc_html( $entry['package'] ); ?></td>
 								<td>
-									<a href="<?php echo esc_url( add_query_arg( 'edit', $entry['type'] . ':' . $entry['slug'], admin_url( 'admin.php?page=backdrop-updater' ) ) ); ?>"><?php esc_html_e( 'Edit', 'backdrop-updater' ); ?></a>
+									<a href="<?php echo esc_url( add_query_arg( 'edit', $entry['type'] . ':' . $entry['slug'], admin_url( 'admin.php?page=backdrop-update-manager' ) ) ); ?>"><?php esc_html_e( 'Edit', 'backdrop-update-manager' ); ?></a>
 									|
-									<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'action' => 'backdrop_updater_delete_entry', 'type' => $entry['type'], 'slug' => $entry['slug'] ), admin_url( 'admin-post.php' ) ), 'backdrop_updater_delete_entry' ) ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Delete this entry?', 'backdrop-updater' ) ); ?>');"><?php esc_html_e( 'Delete', 'backdrop-updater' ); ?></a>
+									<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'action' => 'backdrop_update_manager_delete_entry', 'type' => $entry['type'], 'slug' => $entry['slug'] ), admin_url( 'admin-post.php' ) ), 'backdrop_update_manager_delete_entry' ) ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Delete this entry?', 'backdrop-update-manager' ) ); ?>');"><?php esc_html_e( 'Delete', 'backdrop-update-manager' ); ?></a>
 									|
-									<a href="<?php echo esc_url( add_query_arg( array( 'backdrop-updater-check' => 1, 'slug' => $entry['slug'], 'type' => $entry['type'] ), home_url( '/' ) ) ); ?>" target="_blank"><?php esc_html_e( 'View endpoint', 'backdrop-updater' ); ?></a>
+									<a href="<?php echo esc_url( add_query_arg( array( 'backdrop-update-manager-check' => 1, 'slug' => $entry['slug'], 'type' => $entry['type'] ), home_url( '/' ) ) ); ?>" target="_blank"><?php esc_html_e( 'View endpoint', 'backdrop-update-manager' ); ?></a>
 								</td>
 							</tr>
 						<?php endforeach; ?>
@@ -454,90 +642,123 @@ class Component implements Bootable {
 				</table>
 			<?php endif; ?>
 
-			<h2><?php echo $editing ? esc_html__( 'Edit Entry', 'backdrop-updater' ) : esc_html__( 'Add Entry', 'backdrop-updater' ); ?></h2>
+			<h2><?php echo $editing ? esc_html__( 'Edit Entry', 'backdrop-update-manager' ) : esc_html__( 'Add Entry', 'backdrop-update-manager' ); ?></h2>
 			<form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
-				<?php wp_nonce_field( 'backdrop_updater_save_entry' ); ?>
-				<input type="hidden" name="action" value="backdrop_updater_save_entry">
+				<?php wp_nonce_field( 'backdrop_update_manager_save_entry' ); ?>
+				<input type="hidden" name="action" value="backdrop_update_manager_save_entry">
+				<input type="hidden" name="name" id="backdrop-update-manager-name" value="<?php echo esc_attr( isset( $form['name'] ) ? $form['name'] : '' ); ?>">
 				<table class="form-table">
 					<tr>
-						<th scope="row"><label for="backdrop-updater-type"><?php esc_html_e( 'Type', 'backdrop-updater' ); ?></label></th>
+						<th scope="row"><label for="backdrop-update-manager-type"><?php esc_html_e( 'Type', 'backdrop-update-manager' ); ?></label></th>
 						<td>
-							<select name="type" id="backdrop-updater-type">
-								<option value="theme"<?php selected( $form['type'], 'theme' ); ?>><?php esc_html_e( 'Theme', 'backdrop-updater' ); ?></option>
-								<option value="plugin"<?php selected( $form['type'], 'plugin' ); ?>><?php esc_html_e( 'Plugin', 'backdrop-updater' ); ?></option>
+							<select name="type" id="backdrop-update-manager-type">
+								<option value="theme"<?php selected( $form['type'], 'theme' ); ?>><?php esc_html_e( 'Theme', 'backdrop-update-manager' ); ?></option>
+								<option value="plugin"<?php selected( $form['type'], 'plugin' ); ?>><?php esc_html_e( 'Plugin', 'backdrop-update-manager' ); ?></option>
 							</select>
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="backdrop-updater-slug"><?php esc_html_e( 'Slug', 'backdrop-updater' ); ?></label></th>
-						<td><input type="text" name="slug" id="backdrop-updater-slug" value="<?php echo esc_attr( $form['slug'] ); ?>" class="regular-text" required>
-						<button type="button" id="backdrop-updater-fetch-github" class="button"><?php esc_html_e( 'Update', 'backdrop-updater' ); ?></button>
-						<span id="backdrop-updater-fetch-error" style="color: #d63638; margin-left: 8px;"></span>
-						<p class="description"><?php esc_html_e( 'Fill in the slug, then use Update to pull the version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-updater' ); ?></p></td>
+						<th scope="row"><label for="backdrop-update-manager-slug"><?php esc_html_e( 'Slug', 'backdrop-update-manager' ); ?></label></th>
+						<td><input type="text" name="slug" id="backdrop-update-manager-slug" value="<?php echo esc_attr( $form['slug'] ); ?>" class="regular-text" required>
+						<button type="button" id="backdrop-update-manager-fetch-github" class="button"><?php esc_html_e( 'Update', 'backdrop-update-manager' ); ?></button>
+						<button type="button" id="backdrop-update-manager-clear" class="button"><?php esc_html_e( 'Clear', 'backdrop-update-manager' ); ?></button>
+						<p class="description"><?php esc_html_e( 'Fill in the slug, then use Update to pull the name, version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-update-manager' ); ?></p>
+						<p id="backdrop-update-manager-fetch-error" style="display: none; color: #d63638; margin: 4px 0 0;"></p>
+						<p id="backdrop-update-manager-directory-warning" style="display: none; color: #996800; margin: 4px 0 0;"></p></td>
 					</tr>
-					<tr>
-						<th scope="row"><label for="backdrop-updater-version"><?php esc_html_e( 'Version', 'backdrop-updater' ); ?></label></th>
-						<td><input type="text" name="version" id="backdrop-updater-version" value="<?php echo esc_attr( $form['version'] ); ?>" class="regular-text" required></td>
+					<tr class="backdrop-update-manager-extra">
+						<th scope="row"><label for="backdrop-update-manager-version"><?php esc_html_e( 'Version', 'backdrop-update-manager' ); ?></label></th>
+						<td><input type="text" name="version" id="backdrop-update-manager-version" value="<?php echo esc_attr( $form['version'] ); ?>" class="regular-text" required></td>
 					</tr>
-					<tr>
-						<th scope="row"><label for="backdrop-updater-package"><?php esc_html_e( 'Package (zip URL)', 'backdrop-updater' ); ?></label></th>
-						<td><input type="url" name="package" id="backdrop-updater-package" value="<?php echo esc_attr( $form['package'] ); ?>" class="large-text" required>
-						<p class="description"><?php esc_html_e( 'Direct link to the zip file. Only version and package are required.', 'backdrop-updater' ); ?></p></td>
+					<tr class="backdrop-update-manager-extra">
+						<th scope="row"><label for="backdrop-update-manager-package"><?php esc_html_e( 'Package (zip URL)', 'backdrop-update-manager' ); ?></label></th>
+						<td><input type="url" name="package" id="backdrop-update-manager-package" value="<?php echo esc_attr( $form['package'] ); ?>" class="large-text" required>
+						<p class="description"><?php esc_html_e( 'Direct link to the zip file. Only version and package are required.', 'backdrop-update-manager' ); ?></p></td>
 					</tr>
-					<tr>
-						<th scope="row"><label for="backdrop-updater-url"><?php esc_html_e( 'Details URL', 'backdrop-updater' ); ?></label></th>
-						<td><input type="url" name="url" id="backdrop-updater-url" value="<?php echo esc_attr( $form['url'] ); ?>" class="large-text"></td>
+					<tr class="backdrop-update-manager-extra">
+						<th scope="row"><label for="backdrop-update-manager-url"><?php esc_html_e( 'Details URL', 'backdrop-update-manager' ); ?></label></th>
+						<td><input type="url" name="url" id="backdrop-update-manager-url" value="<?php echo esc_attr( $form['url'] ); ?>" class="large-text"></td>
 					</tr>
-					<tr>
-						<th scope="row"><label for="backdrop-updater-requires"><?php esc_html_e( 'Requires (ClassicPress)', 'backdrop-updater' ); ?></label></th>
-						<td><input type="text" name="requires" id="backdrop-updater-requires" value="<?php echo esc_attr( $form['requires'] ); ?>" class="regular-text"></td>
+					<tr class="backdrop-update-manager-extra">
+						<th scope="row"><label for="backdrop-update-manager-requires"><?php esc_html_e( 'Requires (ClassicPress)', 'backdrop-update-manager' ); ?></label></th>
+						<td><input type="text" name="requires" id="backdrop-update-manager-requires" value="<?php echo esc_attr( $form['requires'] ); ?>" class="regular-text"></td>
 					</tr>
-					<tr>
-						<th scope="row"><label for="backdrop-updater-tested"><?php esc_html_e( 'Tested up to', 'backdrop-updater' ); ?></label></th>
-						<td><input type="text" name="tested" id="backdrop-updater-tested" value="<?php echo esc_attr( $form['tested'] ); ?>" class="regular-text"></td>
-					</tr>
-					<tr>
-						<th scope="row"><label for="backdrop-updater-requires-php"><?php esc_html_e( 'Requires PHP', 'backdrop-updater' ); ?></label></th>
-						<td><input type="text" name="requires_php" id="backdrop-updater-requires-php" value="<?php echo esc_attr( $form['requires_php'] ); ?>" class="regular-text"></td>
+					<tr class="backdrop-update-manager-extra">
+						<th scope="row"><label for="backdrop-update-manager-requires-php"><?php esc_html_e( 'Requires PHP', 'backdrop-update-manager' ); ?></label></th>
+						<td><input type="text" name="requires_php" id="backdrop-update-manager-requires-php" value="<?php echo esc_attr( $form['requires_php'] ); ?>" class="regular-text"></td>
 					</tr>
 				</table>
-				<?php submit_button( $editing ? __( 'Update Entry', 'backdrop-updater' ) : __( 'Add Entry', 'backdrop-updater' ) ); ?>
+				<div id="backdrop-update-manager-submit"><?php submit_button( $editing ? __( 'Update Entry', 'backdrop-update-manager' ) : __( 'Add Entry', 'backdrop-update-manager' ) ); ?></div>
 			</form>
 			<script>
 			(function() {
-				var button = document.getElementById( 'backdrop-updater-fetch-github' );
+				var button = document.getElementById( 'backdrop-update-manager-fetch-github' );
 
 				if ( ! button ) {
 					return;
 				}
 
-				var errorBox = document.getElementById( 'backdrop-updater-fetch-error' );
+				var errorBox = document.getElementById( 'backdrop-update-manager-fetch-error' );
+				var warningBox = document.getElementById( 'backdrop-update-manager-directory-warning' );
+
+				function setWarning( message ) {
+					warningBox.textContent = message || '';
+					warningBox.style.display = message ? 'block' : 'none';
+				}
+
+				function setError( message ) {
+					errorBox.textContent = message || '';
+					errorBox.style.display = message ? 'block' : 'none';
+				}
+				var clearButton = document.getElementById( 'backdrop-update-manager-clear' );
+				var submitWrap = document.getElementById( 'backdrop-update-manager-submit' );
+				var isEditing = <?php echo $editing ? 'true' : 'false'; ?>;
+
+				function showExtra( show ) {
+					var rows = document.querySelectorAll( '.backdrop-update-manager-extra' );
+
+					for ( var i = 0; i < rows.length; i++ ) {
+						rows[ i ].style.display = show ? '' : 'none';
+					}
+
+					if ( submitWrap ) {
+						submitWrap.style.display = show ? '' : 'none';
+					}
+				}
+
+				if ( ! isEditing ) {
+					showExtra( false );
+				}
+				var slugInput = document.getElementById( 'backdrop-update-manager-slug' );
+				var typeSelect = document.getElementById( 'backdrop-update-manager-type' );
 				var fields = {
-					version: 'backdrop-updater-version',
-					package: 'backdrop-updater-package',
-					url: 'backdrop-updater-url',
-					requires: 'backdrop-updater-requires',
-					tested: 'backdrop-updater-tested',
-					requires_php: 'backdrop-updater-requires-php'
+					name: 'backdrop-update-manager-name',
+					version: 'backdrop-update-manager-version',
+					package: 'backdrop-update-manager-package',
+					url: 'backdrop-update-manager-url',
+					requires: 'backdrop-update-manager-requires',
+					requires_php: 'backdrop-update-manager-requires-php'
 				};
 
 				button.addEventListener( 'click', function() {
-					var slug = document.getElementById( 'backdrop-updater-slug' ).value.trim();
-					var type = document.getElementById( 'backdrop-updater-type' ).value;
+					var slug = slugInput.value.trim();
+					var type = typeSelect.value;
+					var filled = false;
 
-					errorBox.textContent = '';
+					setError( '' );
+					setWarning( '' );
 
 					if ( ! slug ) {
-						errorBox.textContent = <?php echo wp_json_encode( __( 'Enter a slug first.', 'backdrop-updater' ) ); ?>;
+						errorBox.textContent = <?php echo wp_json_encode( __( 'Enter a slug first.', 'backdrop-update-manager' ) ); ?>;
 						return;
 					}
 
 					button.disabled = true;
-					button.textContent = <?php echo wp_json_encode( __( 'Fetching…', 'backdrop-updater' ) ); ?>;
+					button.textContent = <?php echo wp_json_encode( __( 'Fetching…', 'backdrop-update-manager' ) ); ?>;
 
 					var body = new URLSearchParams();
-					body.append( 'action', 'backdrop_updater_fetch_github' );
-					body.append( '_ajax_nonce', <?php echo wp_json_encode( wp_create_nonce( 'backdrop_updater_fetch_github' ) ); ?> );
+					body.append( 'action', 'backdrop_update_manager_fetch_github' );
+					body.append( '_ajax_nonce', <?php echo wp_json_encode( wp_create_nonce( 'backdrop_update_manager_fetch_github' ) ); ?> );
 					body.append( 'type', type );
 					body.append( 'slug', slug );
 
@@ -548,29 +769,90 @@ class Component implements Bootable {
 					} )
 					.then( function( response ) { return response.json(); } )
 					.then( function( result ) {
-						if ( ! result.success ) {
-							errorBox.textContent = ( result.data && result.data.message ) ? result.data.message : <?php echo wp_json_encode( __( 'Could not fetch the release. Try again.', 'backdrop-updater' ) ); ?>;
+						if ( result.data && result.data.in_directory ) {
+							if ( result.data.directory_message ) {
+								setWarning( result.data.directory_message );
+							}
+
 							return;
 						}
+
+						if ( ! result.success ) {
+							setError( ( result.data && result.data.message ) ? result.data.message : <?php echo wp_json_encode( __( 'Could not fetch the release. Try again.', 'backdrop-update-manager' ) ); ?> );
+							return;
+						}
+
+						showExtra( true );
 
 						Object.keys( fields ).forEach( function( key ) {
 							var input = document.getElementById( fields[ key ] );
 
 							if ( input && ! input.value.trim() && result.data[ key ] ) {
 								input.value = result.data[ key ];
+								filled = true;
 							}
 						} );
 					} )
 					.catch( function() {
-						errorBox.textContent = <?php echo wp_json_encode( __( 'Could not reach the server. Try again.', 'backdrop-updater' ) ); ?>;
+						setError( <?php echo wp_json_encode( __( 'Could not reach the server. Try again.', 'backdrop-update-manager' ) ); ?> );
 					} )
 					.finally( function() {
-						button.disabled = false;
-						button.textContent = <?php echo wp_json_encode( __( 'Update', 'backdrop-updater' ) ); ?>;
+						button.disabled = filled;
+						button.textContent = <?php echo wp_json_encode( __( 'Update', 'backdrop-update-manager' ) ); ?>;
 					} );
+				} );
+
+				if ( clearButton ) {
+					clearButton.addEventListener( 'click', function() {
+						typeSelect.value = 'theme';
+						slugInput.value = '';
+
+						Object.keys( fields ).forEach( function( key ) {
+							var input = document.getElementById( fields[ key ] );
+
+							if ( input ) {
+								input.value = '';
+							}
+						} );
+
+						setError( '' );
+						setWarning( '' );
+						button.disabled = false;
+
+						if ( ! isEditing ) {
+							showExtra( false );
+						}
+					} );
+				}
+
+				slugInput.addEventListener( 'input', function() {
+					setWarning( '' );
+					button.disabled = false;
+				} );
+
+				typeSelect.addEventListener( 'change', function() {
+					button.disabled = false;
 				} );
 			})();
 			</script>
+
+			<h2><?php esc_html_e( 'GitHub Token', 'backdrop-update-manager' ); ?></h2>
+			<p><?php esc_html_e( 'Optional. Without a token, GitHub allows 60 lookups an hour from this server; with a token, 5,000. The token is only sent to api.github.com, and it is never shown on this page.', 'backdrop-update-manager' ); ?></p>
+			<?php if ( $has_token ) : ?>
+				<p><?php esc_html_e( 'A token is saved.', 'backdrop-update-manager' ); ?></p>
+			<?php endif; ?>
+			<form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
+				<?php wp_nonce_field( 'backdrop_update_manager_save_token' ); ?>
+				<input type="hidden" name="action" value="backdrop_update_manager_save_token">
+				<table class="form-table">
+					<tr>
+						<th scope="row"><label for="backdrop-update-manager-github-token"><?php esc_html_e( 'Token', 'backdrop-update-manager' ); ?></label></th>
+						<td><input type="password" name="github_token" id="backdrop-update-manager-github-token" value="" class="regular-text" autocomplete="off" placeholder="<?php echo $has_token ? esc_attr__( 'Saved — leave empty and save to remove it', 'backdrop-update-manager' ) : esc_attr__( 'Paste a GitHub personal access token', 'backdrop-update-manager' ); ?>">
+						<p class="description"><?php printf( /* translators: %s: link to create a GitHub token. */ esc_html__( 'Create one at %s (classic token, no scopes needed for public repos). Saving an empty field removes the saved token.', 'backdrop-update-manager' ), '<a href="https://github.com/settings/tokens" target="_blank">github.com/settings/tokens</a>' ); ?></p></td>
+					</tr>
+				</table>
+				<?php submit_button( __( 'Save Token', 'backdrop-update-manager' ) ); ?>
+			</form>
 		</div>
 		<?php
 	}

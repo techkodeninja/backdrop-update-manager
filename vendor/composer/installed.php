@@ -1,6 +1,6 @@
 <?php return array(
     'root' => array(
-        'name' => 'techkodeninja/backdrop-updater',
+        'name' => 'techkodeninja/backdrop-update-manager',
         'pretty_version' => '0.1.0',
         'version' => '0.1.0.0',
         'reference' => null,
@@ -28,7 +28,7 @@
             'aliases' => array(),
             'dev_requirement' => false,
         ),
-        'techkodeninja/backdrop-updater' => array(
+        'techkodeninja/backdrop-update-manager' => array(
             'pretty_version' => '0.1.0',
             'version' => '0.1.0.0',
             'reference' => null,

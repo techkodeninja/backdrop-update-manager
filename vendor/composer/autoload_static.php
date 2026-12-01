@@ -15,7 +15,7 @@ class ComposerStaticInit7f3a424cde848e3b7605aeb6abda3d50
         array (
             'Backdrop\\Contracts\\' => 19,
             'Backdrop\\' => 9,
-            'BackdropUpdater\\' => 16,
+            'BackdropUpdateManager\\' => 22,
         ),
     );
 
@@ -28,7 +28,7 @@ class ComposerStaticInit7f3a424cde848e3b7605aeb6abda3d50
         array (
             0 => __DIR__ . '/..' . '/backdrop-dev/framework/src',
         ),
-        'BackdropUpdater\\' =>
+        'BackdropUpdateManager\\' =>
         array (
             0 => __DIR__ . '/../..' . '/app',
         ),

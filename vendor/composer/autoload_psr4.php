@@ -8,5 +8,5 @@ $baseDir = dirname($vendorDir);
 return array(
     'Backdrop\\Contracts\\' => array($vendorDir . '/backdrop-dev/contracts/src'),
     'Backdrop\\' => array($vendorDir . '/backdrop-dev/framework/src'),
-    'BackdropUpdater\\' => array($baseDir . '/app'),
+    'BackdropUpdateManager\\' => array($baseDir . '/app'),
 );

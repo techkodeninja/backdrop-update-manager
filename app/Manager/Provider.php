@@ -2,14 +2,14 @@
 /**
  * Manager service provider.
  *
- * @package   Backdrop Updater
+ * @package   Backdrop Update Manager
  * @author    Benjamin Lu <benlumia007@gmail.com>
  * @copyright 2026. Benjamin Lu
  * @license   https://www.gnu.org/licenses/gpl-2.0.html
- * @link      https://github.com/techkodeninja/backdrop-updater
+ * @link      https://github.com/techkodeninja/backdrop-update-manager
  */
 
-namespace BackdropUpdater\Manager;
+namespace BackdropUpdateManager\Manager;
 
 use Backdrop\Core\ServiceProvider;
 
@@ -29,7 +29,7 @@ class Provider extends ServiceProvider {
 	 * @return void
 	 */
 	public function register(): void {
-		$this->app->singleton( 'backdrop-updater/manager', Component::class );
+		$this->app->singleton( 'backdrop-update-manager/manager', Component::class );
 	}
 
 	/**
@@ -40,6 +40,6 @@ class Provider extends ServiceProvider {
 	 * @return void
 	 */
 	public function boot(): void {
-		$this->app->resolve( 'backdrop-updater/manager' )->boot();
+		$this->app->resolve( 'backdrop-update-manager/manager' )->boot();
 	}
 }
