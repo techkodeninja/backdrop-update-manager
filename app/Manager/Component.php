@@ -143,10 +143,9 @@ class Component implements Bootable {
 	 * the entry form, so the Update button can fill in the blanks.
 	 *
 	 * POSTs action=backdrop_update_manager_fetch_github with a nonce, a type
-	 * (theme or plugin) and a slug. The slug may be a plain slug or
-	 * an explicit "owner/repo". Returns the release fields as JSON,
-	 * plus a warning when the theme or plugin is already listed in
-	 * the ClassicPress Directory.
+	 * (theme or plugin) and a repo typed as "owner/repo". Returns the
+	 * release fields as JSON, plus a warning when the theme or plugin
+	 * is already listed in the ClassicPress Directory.
 	 *
 	 * @since  0.1.0
 	 * @access public
@@ -180,11 +179,10 @@ class Component implements Bootable {
 	}
 
 	/**
-	 * Look up the latest GitHub release for a theme or plugin slug.
+	 * Look up the latest GitHub release for a theme or plugin.
 	 *
-	 * The slug may be a plain slug — themes are looked up under
-	 * `luthemes/`, plugins under `techkodeninja/` — or an explicit
-	 * "owner/repo". Returns the fields the entry form needs: version
+	 * The repo is typed as "owner/repo" — there is no default owner.
+	 * Returns the fields the entry form needs: version
 	 * (tag without a leading "v"), package (the first `.zip` release
 	 * asset, or the tag zipball when there is none), details URL,
 	 * and whatever the header file at that tag declares for name,
@@ -193,21 +191,20 @@ class Component implements Bootable {
 	 * @since  0.1.0
 	 * @access public
 	 * @param  string $type  'theme' or 'plugin'.
-	 * @param  string $slug  The slug, or "owner/repo".
+	 * @param  string $slug  The repo as "owner/repo".
 	 * @return array|WP_Error The release fields, or an error.
 	 */
 	public function fetch_github_release( $type, $slug ) {
-		if ( false !== strpos( $slug, '/' ) ) {
-			$parts = explode( '/', $slug, 2 );
-			$owner = $parts[0];
-			$repo  = $parts[1];
-		} elseif ( 'plugin' === $type ) {
-			$owner = 'techkodeninja';
-			$repo  = $slug;
-		} else {
-			$owner = 'luthemes';
-			$repo  = $slug;
+		if ( false === strpos( $slug, '/' ) ) {
+			return new \WP_Error(
+				'owner_repo_required',
+				__( 'Type the repo as owner/repo, like luthemes/amicable.', 'backdrop-update-manager' )
+			);
 		}
+
+		$parts = explode( '/', $slug, 2 );
+		$owner = $parts[0];
+		$repo  = $parts[1];
 
 		if ( '' === $owner || '' === $repo ) {
 			return new \WP_Error( 'invalid_repo', __( 'That slug does not look like a theme or plugin, or an owner/repo.', 'backdrop-update-manager' ) );
@@ -670,7 +667,7 @@ class Component implements Bootable {
 						<td><input type="text" name="slug" id="backdrop-update-manager-slug" value="<?php echo esc_attr( $form['slug'] ); ?>" class="regular-text" required>
 						<button type="button" id="backdrop-update-manager-fetch-github" class="button"><?php esc_html_e( 'Update', 'backdrop-update-manager' ); ?></button>
 						<button type="button" id="backdrop-update-manager-clear" class="button"><?php esc_html_e( 'Clear', 'backdrop-update-manager' ); ?></button>
-						<p class="description"><?php esc_html_e( 'Fill in the repo, then use Update to pull the name, version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-update-manager' ); ?></p>
+						<p class="description"><?php esc_html_e( 'Fill in the repo as owner/repo, like luthemes/amicable, then use Update to pull the name, version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-update-manager' ); ?></p>
 						<p id="backdrop-update-manager-fetch-error" style="display: none; color: #d63638; margin: 4px 0 0;"></p>
 						<p id="backdrop-update-manager-directory-warning" style="display: none; color: #996800; margin: 4px 0 0;"></p></td>
 					</tr>

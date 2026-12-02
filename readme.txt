@@ -70,7 +70,7 @@ A slug, a type (theme or plugin), a version, and a package URL pointing directly
 
 = How does the Update button next to Slug work? =
 
-Type the slug (or an owner/repo, like `luthemes/beyond-expectations`, for the lookup), pick the type, and press Update. It asks GitHub for the latest release and fills in any fields you left blank: the name, the version, the package link to the release zip, the details link, and the requires and requires PHP values from the theme or plugin header. Anything you already typed is left alone. A plain slug looks up themes under `luthemes/` and plugins under `techkodeninja/`. The entry is always saved under the plain slug — that is the slug the theme or plugin asks the endpoint for.
+Type the repo as `owner/repo`, like `luthemes/beyond-expectations`, pick the type, and press Update. It asks GitHub for the latest release and fills in any fields you left blank: the name, the version, the package link to the release zip, the details link, and the requires and requires PHP values from the theme or plugin header. Anything you already typed is left alone. The entry is always saved under the plain slug — that is the slug the theme or plugin asks the endpoint for.
 
 = How do I check the endpoint in a browser? =
 
