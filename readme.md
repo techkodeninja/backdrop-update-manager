@@ -12,7 +12,7 @@ The plugin is the update server. Each theme or plugin you want to update gets on
 ## Adding an entry
 
 1. Pick the Type (Theme or Plugin) and fill in the Slug.
-2. Click **Update** to pull the name, version, package link, and details from the latest GitHub release. A plain slug is looked up under `luthemes/` for themes and `techkodeninja/` for plugins; you can also type an explicit `owner/repo`.
+2. Click **Update** to pull the name, version, package link, and details from the latest GitHub release. A plain slug is looked up under `luthemes/` for themes and `techkodeninja/` for plugins; you can also type an explicit `owner/repo` for the lookup. The entry is always saved under the plain slug — that is the slug the theme or plugin asks the endpoint for.
 3. Click **Add Entry** to save it.
 
 Update only fills blank fields, and it checks that the repo is the kind you picked — a theme must have `style.css` at its root, a plugin its main `{slug}.php` file. If the theme or plugin is already in the ClassicPress Directory, you get a warning instead of the fields, since the directory already updates it.

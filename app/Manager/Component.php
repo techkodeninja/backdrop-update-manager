@@ -464,7 +464,15 @@ class Component implements Bootable {
 		$type = isset( $_POST['type'] ) ? sanitize_key( wp_unslash( $_POST['type'] ) ) : 'theme';
 		$type = ( 'plugin' === $type ) ? 'plugin' : 'theme';
 
-		$slug = isset( $_POST['slug'] ) ? sanitize_key( wp_unslash( $_POST['slug'] ) ) : '';
+		$slug = isset( $_POST['slug'] ) ? wp_unslash( $_POST['slug'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		// An "owner/repo" slug is saved under the repo name only — that
+		// is the slug the theme or plugin asks the endpoint for.
+		if ( false !== strpos( $slug, '/' ) ) {
+			$slug = substr( $slug, strrpos( $slug, '/' ) + 1 );
+		}
+
+		$slug = sanitize_key( $slug );
 
 		if ( '' === $slug ) {
 			wp_safe_redirect( add_query_arg( 'error', 'slug', admin_url( 'admin.php?page=backdrop-update-manager' ) ) );
@@ -658,11 +666,11 @@ class Component implements Bootable {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="backdrop-update-manager-slug"><?php esc_html_e( 'Slug', 'backdrop-update-manager' ); ?></label></th>
+						<th scope="row"><label for="backdrop-update-manager-slug"><?php esc_html_e( 'GitHub repo', 'backdrop-update-manager' ); ?></label></th>
 						<td><input type="text" name="slug" id="backdrop-update-manager-slug" value="<?php echo esc_attr( $form['slug'] ); ?>" class="regular-text" required>
 						<button type="button" id="backdrop-update-manager-fetch-github" class="button"><?php esc_html_e( 'Update', 'backdrop-update-manager' ); ?></button>
 						<button type="button" id="backdrop-update-manager-clear" class="button"><?php esc_html_e( 'Clear', 'backdrop-update-manager' ); ?></button>
-						<p class="description"><?php esc_html_e( 'Fill in the slug, then use Update to pull the name, version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-update-manager' ); ?></p>
+						<p class="description"><?php esc_html_e( 'Fill in the repo, then use Update to pull the name, version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-update-manager' ); ?></p>
 						<p id="backdrop-update-manager-fetch-error" style="display: none; color: #d63638; margin: 4px 0 0;"></p>
 						<p id="backdrop-update-manager-directory-warning" style="display: none; color: #996800; margin: 4px 0 0;"></p></td>
 					</tr>
@@ -783,6 +791,13 @@ class Component implements Bootable {
 						}
 
 						showExtra( true );
+
+						// An "owner/repo" slug is saved under the repo
+						// name only, so show the slug that will
+						// actually be saved.
+						if ( slug.indexOf( '/' ) !== -1 ) {
+							slugInput.value = slug.substring( slug.lastIndexOf( '/' ) + 1 );
+						}
 
 						Object.keys( fields ).forEach( function( key ) {
 							var input = document.getElementById( fields[ key ] );
