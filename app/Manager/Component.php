@@ -168,6 +168,13 @@ class Component implements Bootable {
 			wp_send_json_error( array( 'message' => __( 'Enter a slug first.', 'backdrop-update-manager' ) ) );
 		}
 
+		// The repo must be typed as "owner/repo" — check that before
+		// the directory lookup, or a bare slug for a directory theme
+		// would show the directory warning instead of this error.
+		if ( false === strpos( $slug, '/' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Type the repo as owner/repo, like luthemes/amicable.', 'backdrop-update-manager' ) ) );
+		}
+
 		$directory = $this->check_directory( $type, $slug );
 		$data      = $this->fetch_github_release( $type, $slug );
 
