@@ -672,9 +672,13 @@ class Component implements Bootable {
 					<tr>
 						<th scope="row"><label for="backdrop-update-manager-slug"><?php esc_html_e( 'GitHub repo', 'backdrop-update-manager' ); ?></label></th>
 						<td><input type="text" name="slug" id="backdrop-update-manager-slug" value="<?php echo esc_attr( $form['slug'] ); ?>" class="regular-text" required>
-						<button type="button" id="backdrop-update-manager-fetch-github" class="button"><?php esc_html_e( 'Update', 'backdrop-update-manager' ); ?></button>
+						<button type="button" id="backdrop-update-manager-fetch-github" class="button"><?php echo $editing ? esc_html__( 'Refresh', 'backdrop-update-manager' ) : esc_html__( 'Update', 'backdrop-update-manager' ); ?></button>
 						<button type="button" id="backdrop-update-manager-clear" class="button"><?php esc_html_e( 'Clear', 'backdrop-update-manager' ); ?></button>
-						<p class="description"><?php esc_html_e( 'Fill in the repo as owner/repo, like luthemes/amicable, then use Update to pull the name, version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-update-manager' ); ?></p>
+						<?php if ( $editing ) : ?>
+							<p class="description"><?php esc_html_e( 'Use Refresh to pull the name, version, package link, and details from the latest GitHub release and refresh the fields below.', 'backdrop-update-manager' ); ?></p>
+						<?php else : ?>
+							<p class="description"><?php esc_html_e( 'Fill in the repo as owner/repo, like luthemes/amicable, then use Update to pull the name, version, package link, and details from the latest GitHub release. Only blank fields are filled in.', 'backdrop-update-manager' ); ?></p>
+						<?php endif; ?>
 						<p id="backdrop-update-manager-fetch-error" style="display: none; color: #d63638; margin: 4px 0 0;"></p>
 						<p id="backdrop-update-manager-directory-warning" style="display: none; color: #996800; margin: 4px 0 0;"></p></td>
 					</tr>
@@ -709,6 +713,8 @@ class Component implements Bootable {
 				if ( ! button ) {
 					return;
 				}
+
+				var updateLabel = <?php echo wp_json_encode( $editing ? __( 'Refresh', 'backdrop-update-manager' ) : __( 'Update', 'backdrop-update-manager' ) ); ?>;
 
 				var errorBox = document.getElementById( 'backdrop-update-manager-fetch-error' );
 				var warningBox = document.getElementById( 'backdrop-update-manager-directory-warning' );
@@ -806,7 +812,12 @@ class Component implements Bootable {
 						Object.keys( fields ).forEach( function( key ) {
 							var input = document.getElementById( fields[ key ] );
 
-							if ( input && ! input.value.trim() && result.data[ key ] ) {
+							// On an existing entry, Refresh overwrites
+							// the fields with the latest release; on a
+							// new entry, Update only fills blank ones.
+							if ( input && result.data[ key ] &&
+								( isEditing || ! input.value.trim() ) &&
+								input.value !== result.data[ key ] ) {
 								input.value = result.data[ key ];
 								filled = true;
 							}
@@ -817,7 +828,7 @@ class Component implements Bootable {
 					} )
 					.finally( function() {
 						button.disabled = filled;
-						button.textContent = <?php echo wp_json_encode( __( 'Update', 'backdrop-update-manager' ) ); ?>;
+						button.textContent = updateLabel;
 					} );
 				} );
 
