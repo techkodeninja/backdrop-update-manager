@@ -3,6 +3,7 @@
 ## 0.1.0 - 2026-12-01
 
 - Initial release. Update manager with an admin screen and a client file for themes and plugins. Runs on the Backdrop framework 2.0.
+- The manager screen nests under Backdrop Manager when it is active, and keeps its own top-level "Update Manager" menu when it is not.
 - The entry form has an Update button next to GitHub repo that fills in the blanks from the latest GitHub release.
 - The entry's name is pulled from the theme or plugin header and included when the entry is saved, and the form no longer asks for Tested up to.
 - Update also checks the ClassicPress Directory and warns when the theme or plugin is already listed there; in that case only the warning is shown and the rest of the form stays hidden.

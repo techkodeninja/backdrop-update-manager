@@ -6,7 +6,7 @@ The plugin is the update server. Each theme or plugin you want to update gets on
 
 ## How it works
 
-- **Update Manager** (this plugin): an admin screen where you add one entry per theme or plugin, and an endpoint your sites call to check for updates.
+- **Update Manager** (this plugin): an admin screen where you add one entry per theme or plugin, and an endpoint your sites call to check for updates. When Backdrop Manager is active, the screen nests under its menu; otherwise it keeps its own top-level "Update Manager" menu.
 - **Client file** (`client/backdrop-update-manager-client.php`): one self-contained file a theme or plugin carries. It phones home, offers the update when a newer version exists, and installs it with the folder name fixed.
 
 ## Adding an entry

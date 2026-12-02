@@ -50,7 +50,12 @@ class Component implements Bootable {
 	 * @return void
 	 */
 	public function boot(): void {
-		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
+
+		// Priority 10, after Backdrop Manager's own menu (priority 9),
+		// so the parent menu exists first when this plugin nests under
+		// it. When Backdrop Manager is not active, the priority does
+		// not matter: this plugin registers its own top-level menu.
+		add_action( 'admin_menu', array( $this, 'admin_menu' ), 10 );
 		add_action( 'admin_post_backdrop_update_manager_save_entry', array( $this, 'save_entry' ) );
 		add_action( 'admin_post_backdrop_update_manager_delete_entry', array( $this, 'delete_entry' ) );
 		add_action( 'admin_post_backdrop_update_manager_save_token', array( $this, 'save_token' ) );
@@ -61,11 +66,32 @@ class Component implements Bootable {
 	/**
 	 * Add the manager page to the admin menu.
 	 *
+	 * When Backdrop Manager is active, the page nests under its menu.
+	 * Otherwise this plugin keeps its own top-level "Update Manager"
+	 * menu, so it works on its own. The page slug never changes either
+	 * way, so every link to the manager page keeps working.
+	 *
 	 * @since  0.1.0
 	 * @access public
 	 * @return void
 	 */
 	public function admin_menu() {
+
+		// Backdrop Manager is active: nest under its menu.
+		if ( defined( 'BACKDROP_MANAGER_VERSION' ) ) {
+			add_submenu_page(
+				'backdrop-manager',
+				__( 'Update Manager', 'backdrop-update-manager' ),
+				__( 'Update Manager', 'backdrop-update-manager' ),
+				'manage_options',
+				'backdrop-update-manager',
+				array( $this, 'manager_page' )
+			);
+
+			return;
+		}
+
+		// No Backdrop Manager: our own top-level menu.
 		add_menu_page(
 			__( 'Update Manager', 'backdrop-update-manager' ),
 			__( 'Update Manager', 'backdrop-update-manager' ),
