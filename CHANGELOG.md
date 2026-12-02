@@ -13,3 +13,4 @@
 - Update checks the repo is the kind you picked: a theme must have style.css at its root, a plugin its main {slug}.php file. When the file is missing it checks the other kind and says which one the repo looks like; when neither is there it says the repo does not look like a theme or a plugin.
 - On an existing entry, the button reads Refresh and pulls the latest release over the saved version, package link, and details; on a new entry, Update still only fills in the blanks.
 - The entry now remembers the repo it came from, so Refresh on an existing entry looks up the same owner/repo instead of failing on the bare slug.
+- The endpoint records when each entry was last checked, and the Entries list shows it in a Last checked column (Never until the first check). Editing an entry keeps its last-checked time.

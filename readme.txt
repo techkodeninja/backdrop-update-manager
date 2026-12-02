@@ -21,7 +21,7 @@ How it works:
 3. Copy the client file (`client/backdrop-update-manager-client.php`) into the theme or plugin and require it (see below). The client asks this plugin for its entry.
 4. When the version in the entry is newer than the installed version, the update is offered on the site running the theme or plugin.
 
-There is no file to edit by hand and no JSON file: entries are managed on the admin screen, and the client checks the endpoint this plugin serves at `{site}/?backdrop-update-manager-check=1&slug={slug}&type={type}`.
+There is no file to edit by hand and no JSON file: entries are managed on the admin screen, and the client checks the endpoint this plugin serves at `{site}/?backdrop-update-manager-check=1&slug={slug}&type={type}`. Each check is recorded, and the Entries list shows when each entry was last checked.
 
 The client checks at most once every 12 hours and caches the answer. If the manager cannot be reached, nothing breaks: no update is offered and no error is shown. Updates already offered from elsewhere are never overridden. Downloaded zips that unzip to a folder like `slug-1.2.0` are renamed to the theme or plugin slug automatically, so the update installs into the right directory.
 

@@ -107,6 +107,27 @@ class Component implements Bootable {
 	}
 
 	/**
+	 * Format an entry's last-checked time for the Entries list.
+	 *
+	 * @since  0.1.0
+	 * @access public
+	 * @param  array $entry The entry.
+	 * @return string The time in the site timezone, or "Never".
+	 */
+	public static function format_last_checked( $entry ) {
+		if ( empty( $entry['last_checked'] ) ) {
+			return __( 'Never', 'backdrop-update-manager' );
+		}
+
+		// date_i18n() does not shift a Unix timestamp into the site
+		// timezone on ClassicPress, so convert it here.
+		$time = new \DateTimeImmutable( '@' . (int) $entry['last_checked'] );
+		$time = $time->setTimezone( wp_timezone() );
+
+		return $time->format( get_option( 'date_format', 'F j, Y' ) . ' ' . get_option( 'time_format', 'g:i a' ) );
+	}
+
+	/**
 	 * The public endpoint the client file calls.
 	 *
 	 * GET {site}/?backdrop-update-manager-check=1&slug={slug}&type={type}
@@ -131,9 +152,23 @@ class Component implements Bootable {
 			wp_send_json( array(), 404 );
 		}
 
+		// Record when this entry was last checked, so the Entries list
+		// can show whether a theme or plugin is phoning home. At most
+		// one write an hour per entry.
+		$entries = self::get_entries();
+		$key     = $type . ':' . $slug;
+
+		if ( isset( $entries[ $key ] ) && ( empty( $entries[ $key ]['last_checked'] ) || (int) $entries[ $key ]['last_checked'] < time() - HOUR_IN_SECONDS ) ) {
+			$entries[ $key ]['last_checked'] = time();
+			update_option( self::OPTION, $entries );
+		}
+
 		// Older entries may still carry a "tested" value; it is no
 		// longer served.
 		unset( $entry['tested'] );
+
+		// The last-checked time is for the Entries list, not the client.
+		unset( $entry['last_checked'] );
 
 		wp_send_json( $entry );
 	}
@@ -500,8 +535,16 @@ class Component implements Bootable {
 			'requires_php' => isset( $_POST['requires_php'] ) ? sanitize_text_field( wp_unslash( $_POST['requires_php'] ) ) : '',
 		);
 
-		$entries                       = self::get_entries();
-		$entries[ $type . ':' . $slug ] = $entry;
+		$entries = self::get_entries();
+		$key     = $type . ':' . $slug;
+
+		// Keep the last-checked time from the saved entry, so editing
+		// an entry does not reset it.
+		if ( isset( $entries[ $key ]['last_checked'] ) ) {
+			$entry['last_checked'] = (int) $entries[ $key ]['last_checked'];
+		}
+
+		$entries[ $key ] = $entry;
 		update_option( self::OPTION, $entries );
 
 		wp_safe_redirect( add_query_arg( 'saved', '1', admin_url( 'admin.php?page=backdrop-update-manager' ) ) );
@@ -641,6 +684,7 @@ class Component implements Bootable {
 							<th><?php esc_html_e( 'Name', 'backdrop-update-manager' ); ?></th>
 							<th><?php esc_html_e( 'Slug', 'backdrop-update-manager' ); ?></th>
 							<th><?php esc_html_e( 'Version', 'backdrop-update-manager' ); ?></th>
+							<th><?php esc_html_e( 'Last checked', 'backdrop-update-manager' ); ?></th>
 							<th><?php esc_html_e( 'Package', 'backdrop-update-manager' ); ?></th>
 							<th><?php esc_html_e( 'Actions', 'backdrop-update-manager' ); ?></th>
 						</tr>
@@ -652,6 +696,7 @@ class Component implements Bootable {
 								<td><?php echo esc_html( ! empty( $entry['name'] ) ? $entry['name'] : $entry['slug'] ); ?></td>
 								<td><?php echo esc_html( $entry['slug'] ); ?></td>
 								<td><?php echo esc_html( $entry['version'] ); ?></td>
+								<td><?php echo esc_html( self::format_last_checked( $entry ) ); ?></td>
 								<td><?php echo esc_html( $entry['package'] ); ?></td>
 								<td>
 									<a href="<?php echo esc_url( add_query_arg( 'edit', $entry['type'] . ':' . $entry['slug'], admin_url( 'admin.php?page=backdrop-update-manager' ) ) ); ?>"><?php esc_html_e( 'Edit', 'backdrop-update-manager' ); ?></a>

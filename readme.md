@@ -23,7 +23,7 @@ Without a token, GitHub allows 60 lookups an hour from this server; with a token
 
 ## The update endpoint
 
-`GET {site}/?backdrop-update-manager-check=1&slug={slug}&type={type}` returns the entry as JSON, or an empty object with a 404 when there is no entry for that slug.
+`GET {site}/?backdrop-update-manager-check=1&slug={slug}&type={type}` returns the entry as JSON, or an empty object with a 404 when there is no entry for that slug. Each check is recorded, and the Entries list shows when each entry was last checked (or Never).
 
 ## Carrying the client in a theme
 
