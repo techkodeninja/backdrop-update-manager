@@ -468,12 +468,17 @@ class Component implements Bootable {
 		$type = isset( $_POST['type'] ) ? sanitize_key( wp_unslash( $_POST['type'] ) ) : 'theme';
 		$type = ( 'plugin' === $type ) ? 'plugin' : 'theme';
 
-		$slug = isset( $_POST['slug'] ) ? wp_unslash( $_POST['slug'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$repo_input = isset( $_POST['slug'] ) ? trim( preg_replace( '/[^A-Za-z0-9._\-\/]/', '', wp_unslash( $_POST['slug'] ) ), '/' ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
-		// An "owner/repo" slug is saved under the repo name only — that
-		// is the slug the theme or plugin asks the endpoint for.
-		if ( false !== strpos( $slug, '/' ) ) {
-			$slug = substr( $slug, strrpos( $slug, '/' ) + 1 );
+		// The repo is saved as typed ("owner/repo") so Refresh can look
+		// it up again; the slug is the repo name only — that is the slug
+		// the theme or plugin asks the endpoint for.
+		if ( false !== strpos( $repo_input, '/' ) ) {
+			$repo = $repo_input;
+			$slug = substr( $repo_input, strrpos( $repo_input, '/' ) + 1 );
+		} else {
+			$repo = '';
+			$slug = $repo_input;
 		}
 
 		$slug = sanitize_key( $slug );
@@ -486,6 +491,7 @@ class Component implements Bootable {
 		$entry = array(
 			'type'         => $type,
 			'slug'         => $slug,
+			'repo'         => $repo,
 			'name'         => isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '',
 			'version'      => isset( $_POST['version'] ) ? sanitize_text_field( wp_unslash( $_POST['version'] ) ) : '',
 			'package'      => isset( $_POST['package'] ) ? esc_url_raw( trim( wp_unslash( $_POST['package'] ) ) ) : '',
@@ -598,6 +604,12 @@ class Component implements Bootable {
 			'requires'     => '',
 			'requires_php' => '',
 		);
+
+		// On an existing entry, the repo field shows the repo the entry
+		// came from, so Refresh can look it up again.
+		if ( $editing && ! empty( $form['repo'] ) ) {
+			$form['slug'] = $form['repo'];
+		}
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
@@ -801,13 +813,6 @@ class Component implements Bootable {
 						}
 
 						showExtra( true );
-
-						// An "owner/repo" slug is saved under the repo
-						// name only, so show the slug that will
-						// actually be saved.
-						if ( slug.indexOf( '/' ) !== -1 ) {
-							slugInput.value = slug.substring( slug.lastIndexOf( '/' ) + 1 );
-						}
 
 						Object.keys( fields ).forEach( function( key ) {
 							var input = document.getElementById( fields[ key ] );
